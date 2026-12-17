@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Material Tag</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#123f2f">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
@@ -29,7 +33,7 @@
     font-size: 17px; line-height: 1.4;
   }
   header {
-    background: var(--pine-dark); color: #fff;
+    background: var(--pine-dark); color: #fff; gap: 10px;
     display: flex; align-items: center; justify-content: space-between;
     padding: 14px 18px;
   }
@@ -37,7 +41,7 @@
   h1 { font-size: 28px; }
   h2 { font-size: 24px; }
   main { max-width: 720px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 16px; min-width: 0; }
   button {
     font: inherit; font-weight: 600; cursor: pointer; border-radius: 6px;
     border: 2px solid var(--pine); background: var(--pine); color: #fff;
@@ -48,13 +52,18 @@
   button.small { min-height: 40px; padding: 8px 12px; font-size: 15px; }
   button:disabled { opacity: .5; cursor: default; }
   button:focus-visible, input:focus-visible { outline: 3px solid #e0a800; outline-offset: 2px; }
-  header button { background: transparent; border-color: #ffffff80; }
+  header button, header a.hbtn { background: transparent; border: 2px solid #ffffff80; color: #fff; }
+  header a.hbtn { font-weight: 600; text-decoration: none; border-radius: 6px; padding: 8px 12px; font-size: 15px; display: inline-flex; align-items: center; min-height: 40px; }
+  header .co { font-size: 14px; opacity: .85; }
+  header .hright { display: flex; gap: 8px; }
+  .foot { text-align: center; color: var(--muted); font-size: 15px; padding: 4px 0 70px; }
+  .foot button { background: none; border: 0; color: var(--pine); text-decoration: underline; padding: 6px; min-height: 0; font-weight: 600; }
   input[type=text] {
     font: inherit; width: 100%; min-height: 52px; padding: 10px 12px;
     border: 2px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink);
   }
   .row { display: flex; gap: 10px; }
-  .row > input { flex: 1; }
+  .row > input { flex: 1; min-width: 0; }
   .stack { display: grid; gap: 12px; }
   #scanBtn { width: 100%; font-size: 19px; }
   #reader { margin-top: 12px; border-radius: 6px; overflow: hidden; }
@@ -112,8 +121,11 @@
 </head>
 <body>
 <header>
-  <h1>Material Tag</h1>
-  <button class="small" id="refreshBtn" type="button">Refresh</button>
+  <div><h1>Material Tag</h1><div class="co" id="coName"></div></div>
+  <div class="hright">
+    <a class="hbtn" id="dashLink" href="dashboard.html" hidden>Dashboard</a>
+    <button class="small" id="refreshBtn" type="button">Refresh</button>
+  </div>
 </header>
 
 <main>
@@ -121,7 +133,7 @@
     <button id="scanBtn" type="button">Scan QR tag</button>
     <div id="reader" hidden></div>
     <form id="manualForm" class="row" autocomplete="off">
-      <input type="text" id="tagInput" placeholder="Or type tag ID, e.g. BRE1126-01" autocapitalize="characters" spellcheck="false" aria-label="Tag ID">
+      <input type="text" id="tagInput" placeholder="Or type the tag ID" autocapitalize="characters" spellcheck="false" aria-label="Tag ID">
       <button type="submit" class="secondary">Look up</button>
     </form>
   </section>
@@ -135,14 +147,13 @@
     </div>
     <div class="tablewrap" id="inventory"><p class="muted">Loading…</p></div>
   </section>
+  <div class="foot"><span id="whoami"></span> · <button type="button" id="signOutBtn">Sign out</button></div>
 </main>
 
 <div id="toast" role="status"></div>
 
+<script src="app.js"></script>
 <script>
-/* ====== SET THIS to your Apps Script Web app URL (ends in /exec) ====== */
-const API_URL = 'https://script.google.com/macros/s/AKfycbx8g5THnLHxOEwJqDrQ_QpZ68Awp6h2i9vz3nobSf0YAa-TxRN3if6XroHnJg8TQNrZ/exec';
-/* ====================================================================== */
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -165,18 +176,27 @@ function toast(msg, kind = 'ok') {
   toastTimer = setTimeout(() => { t.className = ''; }, kind === 'ok' ? 3500 : 6000);
 }
 
-async function get(params) {
-  const r = await fetch(API_URL + '?' + new URLSearchParams(params));
-  return r.json();
+// Every call carries the signed-in company code + PIN (see app.js).
+// If the PIN was changed or the account paused, ask to sign in again and retry once.
+async function withAuth(call) {
+  let d = await call();
+  if (d && d.auth) {
+    await App.reauth(d.error);
+    showSession();
+    d = await call();
+  }
+  return d;
 }
-async function post(body) {
-  // text/plain keeps this a "simple" request so the browser skips the CORS preflight
-  const r = await fetch(API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(body)
-  });
-  return r.json();
+const get = params => withAuth(() => App.get(params));
+const post = body => withAuth(() => App.post(body));
+
+function showSession() {
+  const s = App.session;
+  if (!s) return;
+  $('coName').textContent = s.company;
+  $('whoami').textContent = s.company + ' (' + s.c + ')';
+  $('dashLink').hidden = s.role !== 'leader';
+  $('tagInput').placeholder = 'Type tag ID, e.g. ' + s.c + '-001';
 }
 
 /* ---------- inventory ---------- */
@@ -499,10 +519,12 @@ $('scanBtn').addEventListener('click', startScan);
 $('manualForm').addEventListener('submit', e => { e.preventDefault(); stopScan(); lookup($('tagInput').value); });
 $('refreshBtn').addEventListener('click', loadInventory);
 
-if (API_URL.startsWith('PASTE')) {
-  $('inventory').innerHTML = '<p class="muted">Set API_URL at the top of index.html to your Apps Script Web app URL.</p>';
+$('signOutBtn').addEventListener('click', () => App.signOut());
+
+if (!App.configured()) {
+  $('inventory').innerHTML = '<p class="muted">Set API_URL at the top of app.js to your Apps Script web app link (ends in /exec).</p>';
 } else {
-  loadInventory();
+  App.ready({ need: 'crew' }).then(() => { showSession(); loadInventory(); });
 }
 </script>
 </body>

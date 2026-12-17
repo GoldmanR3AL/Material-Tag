@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Material Dashboard</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="app.js"></script>
+<link rel="manifest" href="manifest.webmanifest">
 <style>
   :root{
     --red:#991a1a; --red-soft:#f9eded; --ink:#1d1d1f; --muted:#6b6b70; --line:#e4e4e7;
@@ -87,11 +89,13 @@
     <div class="sub" id="sub">Loading…</div>
   </div>
   <div class="grow"></div>
+  <a href="index.html" style="color:#fff;font-weight:600">Scanner</a>
   <button id="refresh">Refresh</button>
+  <button id="signout">Sign out</button>
 </header>
 
 <main>
-  <div id="demo" class="banner hidden">Showing sample data. To see your real tags, paste your Apps Script web app link (ends in /exec) into <b>API_URL</b> near the top of this file's script.</div>
+  <div id="demo" class="banner hidden">Showing sample data (demo mode). Remove <b>?demo=1</b> from the address to see your company's real data.</div>
   <div id="err" class="banner err hidden"></div>
 
   <section class="kpis" id="kpis"></section>
@@ -165,9 +169,8 @@
 
 <script>
 /* ===== Settings ===== */
-// Paste your Apps Script web app link here (the same one index.html uses, ends in /exec).
-// Leave it blank to see the page with sample data.
-const API_URL = 'https://script.google.com/macros/s/AKfycbx8g5THnLHxOEwJqDrQ_QpZ68Awp6h2i9vz3nobSf0YAa-TxRN3if6XroHnJg8TQNrZ/exec';
+// The backend link lives in app.js. Add ?demo=1 to this page's address to see it with sample data.
+const DEMO = new URLSearchParams(location.search).has('demo');
 const REFRESH_MINUTES = 5;    // reload data this often while the page is open
 
 /* ===== Helpers ===== */
@@ -292,19 +295,26 @@ const info = k => INFO[k] ? `<button type="button" class="i" data-info="${k}" ar
 })();
 
 /* ===== Load ===== */
+let loadBusy = false;
 async function load() {
+  if (loadBusy) return;
+  loadBusy = true;
+  try { await loadInner(); } finally { loadBusy = false; }
+}
+async function loadInner() {
   $('err').classList.add('hidden');
-  if (!API_URL) {
+  if (DEMO || !App.configured()) {
     DATA = demoData();
     $('demo').classList.remove('hidden');
   } else {
     try {
-      const r = await fetch(API_URL + (API_URL.includes('?') ? '&' : '?') + 'action=dashboard');
-      const j = await r.json();
+      await App.ready({ need: 'leader' });
+      let j = await App.get({ action: 'dashboard' });
+      if (j.auth) { await App.reauth(j.error, 'leader'); j = await App.get({ action: 'dashboard' }); }
       if (j.error) throw new Error(j.error);
       DATA = j;
     } catch (e) {
-      $('err').textContent = 'Could not load data from the sheet: ' + e.message + '. Check API_URL, and that Code.gs with the dashboard action is deployed as a new version.';
+      $('err').textContent = 'Could not load data from the sheet: ' + e.message;
       $('err').classList.remove('hidden');
       if (!DATA) return;
     }
@@ -867,9 +877,11 @@ function customRange() {
   renderPeriod();
 }
 $('refresh').onclick = load;
+$('signout').onclick = () => App.signOut();
+if (DEMO) $('signout').hidden = true;
 setInterval(load, REFRESH_MINUTES * 60000);
 
-/* ===== Sample data (used only when API_URL is blank) ===== */
+/* ===== Sample data (used only in demo mode) ===== */
 function demoData() {
   let seed = 11;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
