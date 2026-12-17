@@ -135,6 +135,9 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const BASE = location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
+// Your tag generator. On GitHub Pages it sits next to this site: goldmanr3al.github.io/tag-production/
+const TAG_GENERATOR_URL = new URL('../tag-production/', BASE).href;
+let labelsKey = '';
 let adminKey = sessionStorage.getItem('mt.admin') || '';
 let customers = [];
 let toastTimer;
@@ -202,6 +205,7 @@ function renderList() {
         <button type="button" class="link" data-act="copyWelcome" data-i="${i}">Welcome text</button>
       </div></td>
       <td><div class="actions">
+        <button type="button" data-act="makeTags" data-i="${i}">Make tags</button>
         <button type="button" class="secondary" data-act="tags" data-i="${i}">Tags</button>
         <button type="button" class="secondary" data-act="addTags" data-i="${i}">Add tags</button>
         <button type="button" class="secondary" data-act="pins" data-i="${i}">Change PINs</button>
@@ -235,6 +239,7 @@ $('custTable').addEventListener('click', async e => {
   if (act === 'copyCrew') return copy(crewLink(c), 'Crew link');
   if (act === 'copyWelcome') return copy(welcomeText(c), 'Welcome text');
   if (act === 'tags') return showTags(c);
+  if (act === 'makeTags') return openGenerator(c);
   try {
     if (act === 'status') {
       const to = c.status === 'Active' ? 'Paused' : 'Active';
@@ -257,6 +262,26 @@ $('custTable').addEventListener('click', async e => {
     await loadList();
   } catch (err) { toast(err.message, 'err'); b.disabled = false; }
 });
+
+/* ---------- open the tag generator already connected to this customer ---------- */
+async function openGenerator(c) {
+  // Open the tab right away (browsers block pop-ups opened after a wait), then point it at the generator.
+  const w = window.open('about:blank', '_blank');
+  try {
+    if (!labelsKey) labelsKey = (await api({ action: 'adminLabelsKey' }, 'GET')).key;
+    // The generator lives on the same site, so it reads this connection from browser storage.
+    // It gets the read-only labels key, never your admin key.
+    let src = {};
+    try { src = JSON.parse(localStorage.getItem('tagGen.src') || '{}') || {}; } catch (e) {}
+    Object.assign(src, { scriptUrl: API_URL, key: labelsKey, co: c.code });
+    localStorage.setItem('tagGen.src', JSON.stringify(src));
+    const url = TAG_GENERATOR_URL + '?co=' + encodeURIComponent(c.code);
+    if (w) w.location.href = url; else location.href = url;
+  } catch (err) {
+    if (w) w.close();
+    toast(err.message, 'err');
+  }
+}
 
 /* ---------- tag list (for printing / tag production) ---------- */
 async function showTags(c) {
