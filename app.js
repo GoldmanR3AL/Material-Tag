@@ -17,7 +17,7 @@ const App = (() => {
   const configured = () => /^https:\/\/script\.google\.com\/.+\/exec$/.test(API_URL);
 
   async function get(params) {
-    const q = Object.assign({}, params, session ? { c: session.c, k: session.k } : {});
+    const q = Object.assign({}, params, session ? { co: session.c, k: session.k } : {});
     const r = await fetch(API_URL + '?' + new URLSearchParams(q));
     return r.json();
   }
@@ -26,7 +26,7 @@ const App = (() => {
     const r = await fetch(API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(Object.assign({}, body, session ? { c: session.c, k: session.k } : {}))
+      body: JSON.stringify(Object.assign({}, body, session ? { co: session.c, k: session.k } : {}))
     });
     return r.json();
   }
@@ -75,7 +75,7 @@ const App = (() => {
         if (!c || !k) { err.textContent = 'Enter both the company code and the PIN.'; err.hidden = false; return; }
         btn.disabled = true; btn.textContent = 'Checking…'; err.hidden = true;
         try {
-          const r = await fetch(API_URL + '?' + new URLSearchParams({ action: 'login', c, k }));
+          const r = await fetch(API_URL + '?' + new URLSearchParams({ action: 'login', co: c, k }));
           const d = await r.json();
           if (d.error) throw new Error(d.error);
           if (leader && d.role !== 'leader') throw new Error('That is the crew PIN. The dashboard needs the leader PIN.');
